@@ -164,6 +164,7 @@ declare_passes! {
     mod lower_intrinsics : LowerIntrinsics;
     mod lower_slice_len : LowerSliceLenCalls;
     mod match_branches : MatchBranchSimplification;
+    mod memory_reuse : MemoryReuse;
     mod mentioned_items : MentionedItems;
     mod move_elimination : MoveElimination;
     mod multiple_return_terminators : MultipleReturnTerminators;
@@ -781,6 +782,7 @@ pub(crate) fn run_optimization_passes<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'
             // Cleanup for human readability, off by default.
             &prettify::ReorderBasicBlocks,
             &prettify::ReorderLocals,
+            &memory_reuse::MemoryReuse,
         ],
         Some(MirPhase::Runtime(RuntimePhase::Optimized)),
     );

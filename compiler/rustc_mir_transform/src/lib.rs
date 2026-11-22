@@ -722,6 +722,8 @@ pub(crate) fn run_optimization_passes<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'
             &inline::ForceInline,
             // Perform inlining, which may add a lot of code.
             &inline::Inline,
+            // Perform memory reusing
+            &memory_reuse::MemoryReuse,
             // Inlining may have introduced a lot of redundant code and a large move pattern.
             // Now, we need to shrink the generated MIR.
             // Code from other crates may have storage markers, so this needs to happen after
@@ -782,7 +784,6 @@ pub(crate) fn run_optimization_passes<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body<'
             // Cleanup for human readability, off by default.
             &prettify::ReorderBasicBlocks,
             &prettify::ReorderLocals,
-            &memory_reuse::MemoryReuse,
         ],
         Some(MirPhase::Runtime(RuntimePhase::Optimized)),
     );

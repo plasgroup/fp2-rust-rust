@@ -19,7 +19,7 @@ pub(super) struct MemoryReuse;
 
 impl<'tcx> crate::MirPass<'tcx> for MemoryReuse {
     fn policy(&self, _ctx: &crate::PassCtx<'_>) -> crate::pass_manager::PassPolicy {
-        PassPolicy::Required
+        PassPolicy::optional(true)
     }
 
     fn run_pass(&self, tcx: TyCtxt<'tcx>, body: &mut Body<'tcx>) {

@@ -1,8 +1,13 @@
 use std::collections::VecDeque;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use rustc_abi::FieldIdx;
 use rustc_data_structures::fx::FxIndexMap;
 use rustc_data_structures::graph::Successors;
+use rustc_hir::def_id::LOCAL_CRATE;
 use rustc_index::bit_set::DenseBitSet;
 use rustc_middle::mir::{
     BasicBlock, BasicBlockData, Body, CastKind, Local, Operand, Place, ProjectionElem, Rvalue,
@@ -31,6 +36,7 @@ impl<'tcx> crate::MirPass<'tcx> for MemoryReuse {
         let mut patch = MirPatch::new(body);
 
         let reuse_plans = make_reuse_plans(tcx, body, &mut patch);
+        record_stats(tcx, body, &reuse_plans);
         let (normal_edge_drops, unwind_edge_drops) = make_extra_drop_lists(body, &reuse_plans);
 
         reuse_plans.iter().for_each(|reuse_plan| {
@@ -407,4 +413,40 @@ fn get_maybe_uninit_ty_of_box<'tcx>(tcx: TyCtxt<'tcx>, box_ty: Ty<'tcx>) -> Ty<'
     let mut shell_box_args: Vec<_> = box_args.iter().collect();
     shell_box_args[0] = maybe_uninit_ty.into();
     Ty::new_adt(tcx, *box_adt, tcx.mk_args(&shell_box_args))
+}
+
+fn stats_file_path() -> Option<&'static PathBuf> {
+    static STATS_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    STATS_PATH.get_or_init(|| std::env::var_os("RU_STATS_FILE").map(PathBuf::from)).as_ref()
+}
+
+fn record_stats<'tcx>(tcx: TyCtxt<'tcx>, body: &Body<'tcx>, reuse_plans: &[ReusePlan]) {
+    let Some(path) = stats_file_path() else {
+        return;
+    };
+
+    let mut box_news = 0usize;
+    let mut box_drops = 0usize;
+    for (bb, bb_data) in body.basic_blocks.iter_enumerated() {
+        if bb_data.is_cleanup {
+            continue;
+        }
+        if extract_drop_terminator_of_box(body, tcx, bb).is_some() {
+            box_drops += 1;
+        } else if let TerminatorKind::Call { func, .. } = &bb_data.terminator().kind
+            && let Some((def_id, _)) = func.const_fn_def()
+            && tcx.is_diagnostic_item(sym::box_new, def_id)
+        {
+            box_news += 1;
+        }
+    }
+    let reuse_plans_cnt = reuse_plans.len();
+    let reused_allocs_cnt: usize = reuse_plans.iter().map(|p| p.alloc_sites.len()).sum();
+    let crate_name = tcx.crate_name(LOCAL_CRATE);
+
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let line =
+            format!("{crate_name},{box_news},{box_drops},{reuse_plans_cnt},{reused_allocs_cnt}\n");
+        let _ = file.write_all(line.as_bytes());
+    }
 }
